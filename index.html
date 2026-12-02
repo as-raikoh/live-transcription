@@ -174,7 +174,7 @@
   <div class="viewing-banner" id="viewingBanner"><span id="viewingBannerText"></span><button class="mini-btn" id="viewingBack">現在のセッションに戻る</button></div>
 
   <div class="transcript-head"><span class="tlabel">速報（マイクのみ・参考表示）― 完全版は終了後にWhisperで作成します</span><button class="hist-btn" id="expandBtn">広げる</button></div>
-  <div class="transcript-box" id="transcriptBox"><span class="placeholder">録音を開始すると、ここにマイクの速報が表示されます（PC音声は表示されません）。</span></div>
+  <div class="transcript-box" id="transcriptBox"><span class="placeholder">録音を開始すると、ここにマイクの速報が表示されます（PC音声は表示されませんが音声から文字起こしするので問題ないです）。</span></div>
 
   <div class="history-panel" id="historyPanel">
     <div class="history-head">
@@ -284,7 +284,7 @@
       return;
     }
     if (!segments.length && !interimText) {
-      transcriptBox.innerHTML = '<span class="placeholder">録音を開始すると、ここにマイクの速報が表示されます（PC音声は表示されません）。</span>';
+      transcriptBox.innerHTML = '<span class="placeholder">録音を開始すると、ここにマイクの速報が表示されます（PC音声は表示されませんが音声から文字起こしするので問題ないです）。</span>';
       return;
     }
     transcriptBox.textContent = '';
