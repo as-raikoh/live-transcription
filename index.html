@@ -153,6 +153,7 @@
       <input class="title-input inrow" id="titleInput" type="text" placeholder="セッション名（例：週次定例 12/1）">
       <button class="btn btn-start" id="startBtn">● 録音開始</button>
     </div>
+    <input class="gas-input" id="participantsInput" type="text" placeholder="参加者（議事録用・例：平井、鳴重、根本）" style="margin-top:8px;">
 
     <div class="error" id="errorText"></div>
 
@@ -206,6 +207,7 @@
   var captureState = $('captureState'), sourceNote = $('sourceNote'),
       errorText = $('errorText'), transcriptBox = $('transcriptBox');
   var startBtn = $('startBtn'), titleInput = $('titleInput'), gasUrlInput = $('gasUrl');
+  var participantsInput = $('participantsInput');
   var meterWrap = $('meterWrap'), meterFill = $('meterFill'), flushStatus = $('flushStatus');
 
   // ---------- Feature detection ----------
@@ -446,6 +448,7 @@
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         id: sessionId,
         title: titleInput.value.trim(),
+        participants: participantsInput.value.trim(),
         startedAt: startedAt ? new Date(startedAt).toISOString() : null,
         source: source,
         segments: segments.slice(),
@@ -473,9 +476,14 @@
   }
   var historyItems = loadHistory();
 
+  function participantsLine() {
+    var p = participantsInput.value.trim();
+    return p ? '参加者：' + p + '\n' : '';
+  }
   function archiveToHistory() {
     var text = fullText();
     if (!text) return;
+    text = participantsLine() + text;
     var entry = {
       id: sessionId || ('s' + Date.now()),
       title: titleInput.value.trim() || '無題セッション',
@@ -607,6 +615,7 @@
     $('restoreNotice').classList.remove('show');
   });
   titleInput.addEventListener('input', function () { saveDraft(); });
+  participantsInput.addEventListener('input', function () { saveDraft(); });
 
   function restoreDraft() {
     var raw = null;
@@ -614,7 +623,9 @@
     if (!raw) return;
     var d = null;
     try { d = JSON.parse(raw); } catch (e) { return; }
-    if (!d || !d.segments || !d.segments.length) return;
+    if (!d) return;
+    if (d.participants) participantsInput.value = d.participants;
+    if (!d.segments || !d.segments.length) return;
     var text = d.segments.join('');
     if (!text) return;
     sessionId = d.id || null;
@@ -944,7 +955,7 @@
     return (titleInput.value.trim() || '文字起こし').replace(/[\\/:*?"<>|]/g, '_');
   }
   $('copyBtn').addEventListener('click', function () {
-    var text = fullText();
+    var text = participantsLine() + fullText();
     if (!text) { toast('コピーする文字起こしがありません'); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
@@ -962,7 +973,7 @@
     var text = fullText();
     if (!text) { toast('ダウンロードする文字起こしがありません'); return; }
     var header = 'セッション名：' + (titleInput.value.trim() || '無題') + '\n日時：' +
-      new Date().toLocaleString('ja-JP') + '\n文字数：' + text.length + '\n\n';
+      new Date().toLocaleString('ja-JP') + '\n' + participantsLine() + '文字数：' + text.length + '\n\n';
     download(new Blob([header + text], { type: 'text/plain;charset=utf-8' }), safeTitle() + '.txt');
   });
   $('dlAudioBtn').addEventListener('click', function () {
