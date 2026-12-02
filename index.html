@@ -123,6 +123,7 @@
     <div class="field-label">保存先（任意）</div>
     <input class="gas-input" id="gasUrl" type="url" placeholder="保存先URL（GAS Web App）— 空ならこの端末内だけに保持">
     <div class="flush-status" id="flushStatus">保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。</div>
+    <div class="flush-status" id="audioUploadStatus"></div>
 
     <div class="actions">
       <button class="btn btn-sub" id="copyBtn">文字起こしをコピー</button>
@@ -135,7 +136,7 @@
   <div class="transcript-box" id="transcriptBox"><span class="placeholder">録音を開始すると、ここに文字起こしがリアルタイムで表示されます。</span></div>
 
   <p class="footnote">
-    認識結果は数秒ごとに自動で処理されます。保存先URL（GAS Web App）を設定すると、確定した文字起こしがそのURLへ送信されます。
+    認識結果は数秒ごとに自動で処理されます。保存先URL（GAS Web App）を設定すると、確定した文字起こしと音声チャンクがそのURLへ送信されます。
     PC音声モードの内容はライブ表示されません。音声をダウンロードしてシロへ渡すと、高精度な文字起こしが作られます。
     音声はこの画面（メモリ内）にだけ保持され、ページを閉じると消えます。
   </p>
@@ -178,6 +179,12 @@
   var audioCtx = null, analyser = null, meterRAF = null;
   var mediaRecorder = null, audioChunks = []; // array of Blobs (~30s each)
   var flushTimer = null;
+
+  // Audio upload to GAS (sequential queue, in recorded order)
+  var audioSeqNext = 0;       // seq assigned to the next produced chunk
+  var audioQueue = [];        // pending {seq, blob} awaiting upload
+  var audioUploading = false; // an upload is in flight
+  var audioUploadedCount = 0; // chunks uploaded for this session
 
   var SOURCE_NOTES = {
     mic: '自分の声をマイクで拾い、その場で文字起こしします（従来方式）。',
@@ -267,6 +274,19 @@
     } else {
       flushStatus.textContent = '保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。' + (extra ? ' ' + extra : '');
     }
+    renderAudioUploadStatus();
+  }
+  function renderAudioUploadStatus() {
+    var el = $('audioUploadStatus');
+    if (!el) return;
+    if (!gasUrl()) { el.textContent = ''; return; }
+    var pending = audioQueue.length + (audioUploading ? 1 : 0);
+    if (audioUploadedCount === 0 && pending === 0) {
+      el.textContent = '音声アップロード：保存先URL設定済み（録音すると音声チャンクも自動送信します）';
+      return;
+    }
+    el.textContent = '音声送信済み ' + audioUploadedCount + ' チャンク' +
+      (pending ? ' / 送信待ち ' + pending : '');
   }
   updateFlushStatus('');
 
@@ -296,6 +316,55 @@
       updateFlushStatus('最終送信 ' + lastSaveTime.toLocaleTimeString('ja-JP'));
     }
     renderStats();
+  }
+
+  // ---------- Audio chunk upload to GAS ----------
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var result = String(reader.result || '');
+        var comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(blob);
+    });
+  }
+  function enqueueAudioUpload(seq, blob) {
+    if (!gasUrl()) return; // local-only behaviour when no GAS URL is set
+    audioQueue.push({ seq: seq, blob: blob });
+    renderAudioUploadStatus();
+    processAudioQueue();
+  }
+  function processAudioQueue() {
+    if (audioUploading) return;
+    var item = audioQueue.shift();
+    if (!item) { renderAudioUploadStatus(); return; }
+    audioUploading = true;
+    renderAudioUploadStatus();
+    blobToBase64(item.blob).then(function (b64) {
+      var payload = {
+        type: 'audio',
+        title: titleInput.value.trim() || '無題セッション',
+        seq: item.seq,
+        mimeType: item.blob.type || 'audio/webm',
+        dataBase64: b64
+      };
+      return fetch(gasUrl(), {
+        method: 'POST', mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+    }).then(function () {
+      audioUploadedCount++;
+    }).catch(function () {
+      // no-cors: a failed upload is dropped (not retried) so the queue keeps moving.
+    }).then(function () {
+      audioUploading = false;
+      renderAudioUploadStatus();
+      processAudioQueue();
+    });
   }
 
   // ---------- Speech recognition (mic path) ----------
@@ -384,7 +453,11 @@
       mediaRecorder = new MediaRecorder(stream);
     } catch (e) { mediaRecorder = null; return; }
     mediaRecorder.ondataavailable = function (ev) {
-      if (ev.data && ev.data.size > 0) { audioChunks.push(ev.data); renderStats(); }
+      if (ev.data && ev.data.size > 0) {
+        audioChunks.push(ev.data);
+        enqueueAudioUpload(audioSeqNext++, ev.data);
+        renderStats();
+      }
     };
     mediaRecorder.start(30000); // ~30s chunks
   }
@@ -493,6 +566,8 @@
     recording = true;
     segments = []; interimText = ''; flushedChars = 0; flushedSegCount = 0;
     restartCount = 0; lastSaveTime = null; audioChunks = [];
+    audioSeqNext = 0; audioQueue = []; audioUploadedCount = 0;
+    renderAudioUploadStatus();
     renderTranscript(); renderStats();
 
     var ok = await setupCapture();
@@ -576,8 +651,16 @@
   });
   $('dropAudioBtn').addEventListener('click', function () {
     audioChunks = [];
+    var hadPending = audioQueue.length > 0;
+    audioQueue = []; // discard pending uploads of the deleted chunks
+    renderAudioUploadStatus();
     renderStats();
-    toast('音声データを削除しました（文字起こしは残ります）');
+    var msg = '音声データを削除しました（文字起こしは残ります）';
+    if (hadPending) msg += ' 送信待ちの音声は破棄しました。';
+    if (gasUrl() && audioUploadedCount > 0) {
+      msg += ' 送信済みの音声（' + audioUploadedCount + ' チャンク）はGoogle Drive側に残ります。';
+    }
+    toast(msg);
   });
 
   window.addEventListener('beforeunload', function (e) {
