@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ライブ文字起こし</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: #eef1f4; color: #1a1d21; min-height: 100vh; padding: 20px 12px 40px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 17px; font-weight: 700; margin: 2px 0 12px; }
+  .console {
+    background: #0c0f14; color: #e8ecf1; border-radius: 14px; padding: 20px 22px 18px;
+    box-shadow: 0 8px 28px rgba(10,14,20,.28);
+  }
+  .status-row { display: flex; justify-content: space-between; align-items: center; }
+  .status { font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 9px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #5b6470; flex: none; }
+  .dot.rec { background: #f4433c; animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .timer { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .stat .label { font-size: 11.5px; color: #9aa5b1; }
+  .stat .value { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .field-label { font-size: 12.5px; color: #9aa5b1; margin: 16px 0 6px; }
+  .capture-state { font-size: 15px; font-weight: 700; }
+  .capture-state .sub { font-size: 12px; color: #9aa5b1; font-weight: 400; }
+  .seg-group { display: flex; gap: 8px; }
+  .seg-btn {
+    flex: 1; padding: 11px 6px; border-radius: 9px; border: 1px solid #2a313c;
+    background: #161b22; color: #c9d2dd; font-size: 14.5px; cursor: pointer; font-family: inherit;
+  }
+  .seg-btn.selected { background: #4a1d1d; border-color: #c0392b; color: #fff; font-weight: 700; }
+  .seg-btn:disabled { opacity: .38; cursor: not-allowed; }
+  .source-note { font-size: 12.5px; color: #9aa5b1; margin-top: 7px; line-height: 1.55; }
+  .title-input, .gas-input {
+    width: 100%; padding: 12px 14px; border-radius: 9px; border: 1px solid #2a313c;
+    background: #12161d; color: #e8ecf1; font-size: 15px; font-family: inherit; margin-top: 14px;
+  }
+  .gas-input { margin-top: 0; font-size: 13.5px; }
+  .title-input::placeholder, .gas-input::placeholder { color: #5f6b7a; }
+  .start-row { display: flex; gap: 10px; margin-top: 14px; align-items: stretch; }
+  .title-input.inrow { margin-top: 0; flex: 1; }
+  .btn {
+    border: none; border-radius: 9px; padding: 12px 20px; font-size: 15px; font-weight: 700;
+    cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  .btn-start { background: #f4433c; color: #fff; }
+  .btn-start:hover { background: #d93630; }
+  .btn-start.stop { background: #39424e; }
+  .btn-sub { background: #232a34; color: #dbe3ec; border: 1px solid #2f3844; }
+  .btn-sub:hover { background: #2b333f; }
+  .btn-sub:disabled { opacity: .4; cursor: not-allowed; }
+  .error { color: #ff7a72; font-size: 13.5px; margin-top: 12px; line-height: 1.6; min-height: 0; }
+  .meter-wrap { margin-top: 12px; display: none; }
+  .meter-wrap.show { display: block; }
+  .meter-label { font-size: 12px; color: #9aa5b1; margin-bottom: 5px; }
+  .meter { height: 12px; background: #1a2029; border-radius: 6px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #3ecf6e, #ffd23e 65%, #f4433c); transition: width .06s linear; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .actions .btn { font-size: 13.5px; padding: 10px 14px; }
+  .flush-status { font-size: 12.5px; color: #9aa5b1; margin-top: 8px; }
+  .transcript-box {
+    background: #fff; border-radius: 12px; margin-top: 16px; padding: 20px 22px;
+    min-height: 260px; font-size: 15.5px; line-height: 1.9; white-space: pre-wrap; word-break: break-word;
+    box-shadow: 0 2px 10px rgba(10,14,20,.07);
+  }
+  .transcript-box .placeholder { color: #98a2ad; }
+  .interim { color: #98a2ad; }
+  .footnote { font-size: 12.5px; color: #66707c; line-height: 1.7; margin-top: 14px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: #141a21; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: all .25s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } .timer { font-size: 27px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ライブ文字起こし</h1>
+
+  <div class="console">
+    <div class="status-row">
+      <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">待機中</span></div>
+      <div class="timer" id="timer">00:00</div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">認識文字数</div><div class="value" id="statRecognized">0 字</div></div>
+      <div class="stat"><div class="label">保存済み</div><div class="value" id="statFlushed">0 字</div></div>
+      <div class="stat"><div class="label">最終保存</div><div class="value" id="statLastSave">―</div></div>
+      <div class="stat"><div class="label">自動再開</div><div class="value" id="statRestarts">0 回</div></div>
+    </div>
+
+    <div class="field-label">音声取り込み</div>
+    <div class="capture-state" id="captureState">未開始 <span class="sub"></span></div>
+
+    <div class="field-label">音声ソース</div>
+    <div class="seg-group" id="sourceGroup">
+      <button class="seg-btn selected" data-source="mic">マイク</button>
+      <button class="seg-btn" data-source="pcmic">PC音声＋マイク</button>
+      <button class="seg-btn" data-source="pc">PC音声のみ</button>
+    </div>
+    <div class="source-note" id="sourceNote">自分の声をマイクで拾い、その場で文字起こしします（従来方式）。</div>
+
+    <div class="meter-wrap" id="meterWrap">
+      <div class="meter-label">PC音声 入力レベル（相手が話すとバーが振れます）</div>
+      <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+    </div>
+
+    <div class="start-row">
+      <input class="title-input inrow" id="titleInput" type="text" placeholder="セッション名（例：週次定例 12/1）">
+      <button class="btn btn-start" id="startBtn">● 録音開始</button>
+    </div>
+
+    <div class="error" id="errorText"></div>
+
+    <div class="field-label">保存先（任意）</div>
+    <input class="gas-input" id="gasUrl" type="url" placeholder="保存先URL（GAS Web App）— 空ならこの端末内だけに保持">
+    <div class="flush-status" id="flushStatus">保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。</div>
+
+    <div class="actions">
+      <button class="btn btn-sub" id="copyBtn">文字起こしをコピー</button>
+      <button class="btn btn-sub" id="dlTextBtn">文字起こしをダウンロード (.txt)</button>
+      <button class="btn btn-sub" id="dlAudioBtn" disabled>音声をダウンロード (.webm)</button>
+      <button class="btn btn-sub" id="dropAudioBtn" disabled>音声だけ削除</button>
+    </div>
+  </div>
+
+  <div class="transcript-box" id="transcriptBox"><span class="placeholder">録音を開始すると、ここに文字起こしがリアルタイムで表示されます。</span></div>
+
+  <p class="footnote">
+    認識結果は数秒ごとに自動で処理されます。保存先URL（GAS Web App）を設定すると、確定した文字起こしがそのURLへ送信されます。
+    PC音声モードの内容はライブ表示されません。音声をダウンロードしてシロへ渡すと、高精度な文字起こしが作られます。
+    音声はこの画面（メモリ内）にだけ保持され、ページを閉じると消えます。
+  </p>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- DOM ----------
+  var $ = function (id) { return document.getElementById(id); };
+  var statusDot = $('statusDot'), statusText = $('statusText'), timerEl = $('timer');
+  var statRecognized = $('statRecognized'), statFlushed = $('statFlushed'),
+      statLastSave = $('statLastSave'), statRestarts = $('statRestarts');
+  var captureState = $('captureState'), sourceNote = $('sourceNote'),
+      errorText = $('errorText'), transcriptBox = $('transcriptBox');
+  var startBtn = $('startBtn'), titleInput = $('titleInput'), gasUrlInput = $('gasUrl');
+  var meterWrap = $('meterWrap'), meterFill = $('meterFill'), flushStatus = $('flushStatus');
+
+  // ---------- Feature detection ----------
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  var hasGDM = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  var hasGUM = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+  // ---------- State ----------
+  var source = 'mic'; // 'mic' | 'pcmic' | 'pc'
+  var recording = false;
+  var startedAt = 0, timerInt = null;
+  var segments = [];        // finalized transcript segments (strings)
+  var interimText = '';
+  var flushedChars = 0;     // chars flushed to GAS (or "saved" count when local-only: chars finalized)
+  var flushedSegCount = 0;  // segments already sent to GAS
+  var restartCount = 0;
+  var lastSaveTime = null;
+
+  var recognition = null;
+  var micStream = null;         // for MediaRecorder backup in mic mode / mixing in pcmic
+  var displayStream = null;     // getDisplayMedia stream
+  var audioCtx = null, analyser = null, meterRAF = null;
+  var mediaRecorder = null, audioChunks = []; // array of Blobs (~30s each)
+  var flushTimer = null;
+
+  var SOURCE_NOTES = {
+    mic: '自分の声をマイクで拾い、その場で文字起こしします（従来方式）。',
+    pcmic: '相手の声はPCからデジタル取り込み、自分の声はマイクで取り込んで混ぜて保存します。ライブ表示は自分の声のみ、全体の正確な起こしは終了後にシロが行います。',
+    pc: 'PCの音だけをデジタル取り込みします。ライブ表示はありません。終了後にシロが高精度に文字起こしします。'
+  };
+
+  // ---------- Helpers ----------
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+  function setError(msg) { errorText.textContent = msg || ''; }
+  function fullText() { return segments.join(''); }
+  function fmtTime(sec) {
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function renderStats() {
+    statRecognized.textContent = (fullText().length + interimText.length) + ' 字';
+    statFlushed.textContent = flushedChars + ' 字';
+    statLastSave.textContent = lastSaveTime ?
+      lastSaveTime.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '―';
+    statRestarts.textContent = restartCount + ' 回';
+    var hasAudio = audioChunks.length > 0;
+    $('dlAudioBtn').disabled = !hasAudio;
+    $('dropAudioBtn').disabled = !hasAudio;
+  }
+  function renderTranscript() {
+    if (!segments.length && !interimText) {
+      transcriptBox.innerHTML = '<span class="placeholder">録音を開始すると、ここに文字起こしがリアルタイムで表示されます。</span>';
+      return;
+    }
+    transcriptBox.textContent = '';
+    var finalSpan = document.createElement('span');
+    finalSpan.textContent = fullText();
+    transcriptBox.appendChild(finalSpan);
+    if (interimText) {
+      var iSpan = document.createElement('span');
+      iSpan.className = 'interim'; iSpan.textContent = interimText;
+      transcriptBox.appendChild(iSpan);
+    }
+    transcriptBox.scrollTop = transcriptBox.scrollHeight;
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+  function setCaptureState(main, sub) {
+    captureState.innerHTML = '';
+    captureState.appendChild(document.createTextNode(main + ' '));
+    if (sub) {
+      var s = document.createElement('span'); s.className = 'sub'; s.textContent = sub;
+      captureState.appendChild(s);
+    }
+  }
+
+  // ---------- Source selector ----------
+  var segBtns = Array.prototype.slice.call(document.querySelectorAll('#sourceGroup .seg-btn'));
+  segBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (recording) return;
+      source = btn.getAttribute('data-source');
+      segBtns.forEach(function (b) { b.classList.toggle('selected', b === btn); });
+      sourceNote.textContent = SOURCE_NOTES[source];
+      setError('');
+    });
+  });
+  if (!hasGDM) {
+    segBtns.forEach(function (b) {
+      if (b.getAttribute('data-source') !== 'mic') b.disabled = true;
+    });
+    sourceNote.textContent += ' ※このブラウザはPC音声の取り込み（画面共有オーディオ）に対応していないため、PC音声の選択肢は使えません。';
+  }
+  if (!SR) {
+    sourceNote.textContent += ' ※このブラウザは音声認識に対応していないため、ライブ文字起こしはできません（音声の取り込みのみ可能です）。';
+  }
+
+  // ---------- GAS settings (localStorage) ----------
+  var GAS_KEY = 'lt_gas_url';
+  try { gasUrlInput.value = localStorage.getItem(GAS_KEY) || ''; } catch (e) {}
+  gasUrlInput.addEventListener('change', function () {
+    try { localStorage.setItem(GAS_KEY, gasUrlInput.value.trim()); } catch (e) {}
+    updateFlushStatus('保存先URLを保存しました。');
+  });
+  function gasUrl() { return gasUrlInput.value.trim(); }
+  function updateFlushStatus(extra) {
+    if (gasUrl()) {
+      flushStatus.textContent = '保存先URL設定済み：確定した文字起こしを自動送信します。' + (extra ? ' ' + extra : '');
+    } else {
+      flushStatus.textContent = '保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。' + (extra ? ' ' + extra : '');
+    }
+  }
+  updateFlushStatus('');
+
+  // Flush newly finalized segments to GAS every few seconds.
+  function flushToGas() {
+    if (flushedSegCount >= segments.length) return;
+    var newSegs = segments.slice(flushedSegCount);
+    var payload = {
+      title: titleInput.value.trim() || '無題セッション',
+      source: source,
+      segments: newSegs,
+      text: newSegs.join(''),
+      flushedAt: new Date().toISOString(),
+      elapsedSec: startedAt ? (Date.now() - startedAt) / 1000 : 0
+    };
+    flushedSegCount = segments.length;
+    flushedChars += payload.text.length;
+    lastSaveTime = new Date();
+    if (gasUrl()) {
+      try {
+        fetch(gasUrl(), {
+          method: 'POST', mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        }).catch(function () {});
+      } catch (e) {}
+      updateFlushStatus('最終送信 ' + lastSaveTime.toLocaleTimeString('ja-JP'));
+    }
+    renderStats();
+  }
+
+  // ---------- Speech recognition (mic path) ----------
+  function startRecognition() {
+    if (!SR) return;
+    recognition = new SR();
+    recognition.lang = 'ja-JP';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = function (ev) {
+      var interim = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var res = ev.results[i];
+        if (res.isFinal) {
+          segments.push(res[0].transcript);
+        } else {
+          interim += res[0].transcript;
+        }
+      }
+      interimText = interim;
+      renderTranscript(); renderStats();
+    };
+    recognition.onend = function () {
+      if (recording && (source === 'mic' || source === 'pcmic')) {
+        restartCount++;
+        renderStats();
+        try { startRecognition(); } catch (e) {}
+      }
+    };
+    recognition.onerror = function (ev) {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        setError('マイクの使用が許可されていません。ブラウザの設定でこのページのマイクを許可してください。');
+        setCaptureState('マイク不許可', '（音声のみ）');
+      }
+      // 'no-speech' / 'aborted' etc.: onend will auto-restart.
+    };
+    try { recognition.start(); } catch (e) {}
+  }
+  function stopRecognition() {
+    if (recognition) {
+      recognition.onend = null;
+      try { recognition.stop(); } catch (e) {}
+      recognition = null;
+    }
+    interimText = '';
+  }
+
+  // ---------- Audio capture (PC audio / mixing / recording) ----------
+  function stopTracks(stream) {
+    if (!stream) return;
+    stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+  }
+  function startMeter(stream) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var srcNode = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      srcNode.connect(analyser);
+      meterWrap.classList.add('show');
+      var data = new Uint8Array(analyser.frequencyBinCount);
+      var loop = function () {
+        if (!analyser) return;
+        analyser.getByteTimeDomainData(data);
+        var peak = 0;
+        for (var i = 0; i < data.length; i++) {
+          var v = Math.abs(data[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        meterFill.style.width = Math.min(100, Math.round(peak * 160)) + '%';
+        meterRAF = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (e) {}
+  }
+  function stopMeter() {
+    if (meterRAF) cancelAnimationFrame(meterRAF);
+    meterRAF = null; analyser = null;
+    meterFill.style.width = '0%';
+    meterWrap.classList.remove('show');
+  }
+  function startRecorder(stream) {
+    if (!stream || !window.MediaRecorder) return;
+    audioChunks = [];
+    try {
+      mediaRecorder = new MediaRecorder(stream);
+    } catch (e) { mediaRecorder = null; return; }
+    mediaRecorder.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size > 0) { audioChunks.push(ev.data); renderStats(); }
+    };
+    mediaRecorder.start(30000); // ~30s chunks
+  }
+  function stopRecorder() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      try { mediaRecorder.stop(); } catch (e) {}
+    }
+    mediaRecorder = null;
+  }
+
+  async function setupCapture() {
+    // Returns true if capture is ready (or not needed).
+    if (source === 'mic') {
+      // Mic mode: recognition handles the mic. Also grab mic for an audio backup if permitted.
+      if (hasGUM) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          startRecorder(micStream);
+          setCaptureState('マイク使用中', '（文字＋音声バックアップ）');
+        } catch (e) {
+          setCaptureState('マイク不許可', '（文字のみ）');
+        }
+      } else {
+        setCaptureState('マイク使用中', '（文字のみ）');
+      }
+      return true;
+    }
+
+    // PC audio modes
+    if (!hasGDM) {
+      setError('このブラウザはPC音声の取り込みに対応していません。Chromeで開いてください。');
+      return false;
+    }
+    try {
+      displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    } catch (e) {
+      setError('PC音声の共有がキャンセルされました。もう一度「録音開始」を押し、共有ダイアログで会議のタブまたは画面を選んでください。');
+      return false;
+    }
+    var audioTracks = displayStream.getAudioTracks();
+    if (!audioTracks.length) {
+      setError('共有された音声がありません。共有ダイアログで「タブの音声を共有」を有効にして、会議のタブを選んでください。');
+      stopTracks(displayStream); displayStream = null;
+      return false;
+    }
+    var displayAudio = new MediaStream(audioTracks);
+    audioTracks[0].addEventListener('ended', function () {
+      if (recording) {
+        setError('PC音声の共有が終了しました。取り込みが止まっています。録音を止めて、もう一度開始してください。');
+        setCaptureState('PC音声 共有終了', '');
+      }
+    });
+    startMeter(displayAudio);
+
+    if (source === 'pc') {
+      startRecorder(displayAudio);
+      setCaptureState('PC音声取り込み中', '（デスクトップ音声）');
+      return true;
+    }
+    // pcmic: mix display audio + mic
+    if (!hasGUM) {
+      setError('このブラウザはマイク取得に対応していないため、PC音声のみで取り込みます。');
+      startRecorder(displayAudio);
+      setCaptureState('PC音声取り込み中', '（マイク不可のためPC音声のみ）');
+      return true;
+    }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      micStream = null;
+      setCaptureState('PC音声取り込み中', '（マイク不許可のためPC音声のみ録音）');
+      startRecorder(displayAudio);
+      return true;
+    }
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var dest = audioCtx.createMediaStreamDestination();
+      audioCtx.createMediaStreamSource(displayAudio).connect(dest);
+      audioCtx.createMediaStreamSource(micStream).connect(dest);
+      startRecorder(dest.stream);
+    } catch (e) {
+      startRecorder(displayAudio);
+    }
+    setCaptureState('PC音声＋マイク取り込み中', '');
+    return true;
+  }
+
+  function teardownCapture() {
+    stopRecorder();
+    stopMeter();
+    stopTracks(displayStream); displayStream = null;
+    stopTracks(micStream); micStream = null;
+  }
+
+  // ---------- Start / Stop ----------
+  async function start() {
+    setError('');
+    if ((source === 'mic' || source === 'pcmic') && !SR) {
+      // No recognition: audio-only session is still allowed for pc modes,
+      // but pure mic mode without SR has nothing to show.
+      if (source === 'mic') {
+        setError('このブラウザは音声認識に対応していません。Chromeで開いてください。');
+        return;
+      }
+    }
+    recording = true;
+    segments = []; interimText = ''; flushedChars = 0; flushedSegCount = 0;
+    restartCount = 0; lastSaveTime = null; audioChunks = [];
+    renderTranscript(); renderStats();
+
+    var ok = await setupCapture();
+    if (!ok) { recording = false; return; }
+
+    if (source === 'mic' || source === 'pcmic') startRecognition();
+
+    startedAt = Date.now();
+    statusDot.classList.add('rec');
+    statusText.textContent = '録音中';
+    startBtn.textContent = '■ 停止';
+    startBtn.classList.add('stop');
+    segBtns.forEach(function (b) { b.disabled = true; });
+    timerInt = setInterval(function () {
+      timerEl.textContent = fmtTime((Date.now() - startedAt) / 1000);
+    }, 250);
+    flushTimer = setInterval(flushToGas, 4000);
+  }
+
+  function stop() {
+    recording = false;
+    stopRecognition();
+    teardownCapture();
+    if (timerInt) clearInterval(timerInt);
+    if (flushTimer) clearInterval(flushTimer);
+    flushToGas(); // final flush
+    statusDot.classList.remove('rec');
+    statusText.textContent = '待機中';
+    startBtn.textContent = '● 録音開始';
+    startBtn.classList.remove('stop');
+    segBtns.forEach(function (b) {
+      var s = b.getAttribute('data-source');
+      b.disabled = !hasGDM && s !== 'mic';
+    });
+    setCaptureState('停止', '');
+    renderTranscript(); renderStats();
+    toast('停止しました');
+  }
+
+  startBtn.addEventListener('click', function () {
+    if (recording) stop(); else start();
+  });
+
+  // ---------- Export buttons ----------
+  function download(blob, filename) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function safeTitle() {
+    return (titleInput.value.trim() || '文字起こし').replace(/[\\/:*?"<>|]/g, '_');
+  }
+  $('copyBtn').addEventListener('click', function () {
+    var text = fullText();
+    if (!text) { toast('コピーする文字起こしがありません'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { toast('文字起こしをコピーしました'); },
+        function () { toast('コピーに失敗しました'); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('文字起こしをコピーしました'); }
+      catch (e) { toast('コピーに失敗しました'); }
+      ta.remove();
+    }
+  });
+  $('dlTextBtn').addEventListener('click', function () {
+    var text = fullText();
+    if (!text) { toast('ダウンロードする文字起こしがありません'); return; }
+    var header = 'セッション名：' + (titleInput.value.trim() || '無題') + '\n日時：' +
+      new Date().toLocaleString('ja-JP') + '\n文字数：' + text.length + '\n\n';
+    download(new Blob([header + text], { type: 'text/plain;charset=utf-8' }), safeTitle() + '.txt');
+  });
+  $('dlAudioBtn').addEventListener('click', function () {
+    if (!audioChunks.length) return;
+    var type = audioChunks[0].type || 'audio/webm';
+    download(new Blob(audioChunks, { type: type }), safeTitle() + '.webm');
+  });
+  $('dropAudioBtn').addEventListener('click', function () {
+    audioChunks = [];
+    renderStats();
+    toast('音声データを削除しました（文字起こしは残ります）');
+  });
+
+  window.addEventListener('beforeunload', function (e) {
+    if (recording) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  renderStats();
+})();
+</script>
+</body>
+</html>
