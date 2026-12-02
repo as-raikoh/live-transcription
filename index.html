@@ -22,7 +22,7 @@
   .dot.rec { background: #f4433c; animation: blink 1.2s infinite; }
   @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
   .timer { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 14px; }
   .stat .label { font-size: 11.5px; color: #9aa5b1; }
   .stat .value { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .field-label { font-size: 12.5px; color: #9aa5b1; margin: 16px 0 6px; }
@@ -77,6 +77,36 @@
     opacity: 0; pointer-events: none; transition: all .25s;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .restore-notice, .viewing-banner {
+    display: none; border-radius: 10px; padding: 10px 14px; font-size: 13.5px;
+    margin-top: 14px; align-items: center; justify-content: space-between; gap: 10px; line-height: 1.55;
+  }
+  .restore-notice { background: #fff8e1; border: 1px solid #f0d48a; color: #6b5510; }
+  .viewing-banner { background: #e8f0fe; border: 1px solid #b6ccf5; color: #1a3a6b; }
+  .restore-notice.show, .viewing-banner.show { display: flex; }
+  .mini-btn {
+    flex: none; border: 1px solid rgba(0,0,0,.25); background: rgba(255,255,255,.65); color: inherit;
+    border-radius: 7px; padding: 5px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .mini-btn:hover { background: rgba(255,255,255,.95); }
+  .history-panel {
+    background: #fff; border-radius: 12px; margin-top: 16px; padding: 18px 22px;
+    box-shadow: 0 2px 10px rgba(10,14,20,.07);
+  }
+  .history-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .history-head h2 { font-size: 15.5px; font-weight: 700; }
+  .history-note { font-size: 12px; color: #66707c; }
+  .history-empty { font-size: 13.5px; color: #98a2ad; padding: 14px 0 4px; }
+  .history-item { border-top: 1px solid #e6eaee; padding: 12px 0 4px; margin-top: 12px; }
+  .history-title { font-size: 14.5px; font-weight: 700; word-break: break-word; }
+  .history-meta { font-size: 12.5px; color: #66707c; margin-top: 2px; }
+  .history-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .hist-btn {
+    border: 1px solid #d3dae1; background: #f2f5f8; color: #2a3138; border-radius: 7px;
+    padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .hist-btn:hover { background: #e6ecf1; }
+  .hist-btn.danger { color: #b03a34; }
   @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } .timer { font-size: 27px; } }
 </style>
 </head>
@@ -95,6 +125,7 @@
       <div class="stat"><div class="label">保存済み</div><div class="value" id="statFlushed">0 字</div></div>
       <div class="stat"><div class="label">最終保存</div><div class="value" id="statLastSave">―</div></div>
       <div class="stat"><div class="label">自動再開</div><div class="value" id="statRestarts">0 回</div></div>
+      <div class="stat"><div class="label">最終認識</div><div class="value" id="statLastRec">―</div></div>
     </div>
 
     <div class="field-label">音声取り込み</div>
@@ -133,12 +164,24 @@
     </div>
   </div>
 
+  <div class="restore-notice" id="restoreNotice"><span id="restoreNoticeText"></span><button class="mini-btn" id="restoreDismiss">閉じる</button></div>
+  <div class="viewing-banner" id="viewingBanner"><span id="viewingBannerText"></span><button class="mini-btn" id="viewingBack">現在のセッションに戻る</button></div>
+
   <div class="transcript-box" id="transcriptBox"><span class="placeholder">録音を開始すると、ここに文字起こしがリアルタイムで表示されます。</span></div>
+
+  <div class="history-panel" id="historyPanel">
+    <div class="history-head">
+      <h2>履歴</h2>
+      <span class="history-note" id="historyNote"></span>
+    </div>
+    <div id="historyList"></div>
+  </div>
 
   <p class="footnote">
     認識結果は数秒ごとに自動で処理されます。保存先URL（GAS Web App）を設定すると、確定した文字起こしと音声チャンクがそのURLへ送信されます。
     PC音声モードの内容はライブ表示されません。音声をダウンロードしてシロへ渡すと、高精度な文字起こしが作られます。
-    音声はこの画面（メモリ内）にだけ保持され、ページを閉じると消えます。
+    文字起こしはこの端末に自動保存されるため、ページを再読み込みしても復元でき、停止したセッションは下の履歴（最大50件）からいつでも見返せます。
+    音声はこの画面（メモリ内）にだけ保持され、ページを閉じると消えます（保存先URL設定時はGoogle Driveに送信されます）。
   </p>
 </div>
 <div class="toast" id="toast"></div>
@@ -151,7 +194,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var statusDot = $('statusDot'), statusText = $('statusText'), timerEl = $('timer');
   var statRecognized = $('statRecognized'), statFlushed = $('statFlushed'),
-      statLastSave = $('statLastSave'), statRestarts = $('statRestarts');
+      statLastSave = $('statLastSave'), statRestarts = $('statRestarts'),
+      statLastRec = $('statLastRec');
   var captureState = $('captureState'), sourceNote = $('sourceNote'),
       errorText = $('errorText'), transcriptBox = $('transcriptBox');
   var startBtn = $('startBtn'), titleInput = $('titleInput'), gasUrlInput = $('gasUrl');
@@ -172,6 +216,8 @@
   var flushedSegCount = 0;  // segments already sent to GAS
   var restartCount = 0;
   var lastSaveTime = null;
+  var sessionId = null;     // id of the current session (for draft/history dedupe)
+  var viewingEntry = null;  // history entry currently shown in the transcript box, if any
 
   var recognition = null;
   var micStream = null;         // for MediaRecorder backup in mic mode / mixing in pcmic
@@ -179,6 +225,9 @@
   var audioCtx = null, analyser = null, meterRAF = null;
   var mediaRecorder = null, audioChunks = []; // array of Blobs (~30s each)
   var flushTimer = null;
+  var watchdogTimer = null;   // recognition stall watchdog interval
+  var lastResultAt = 0;       // Date.now() of the last recognition result (final or interim)
+  var watchdogFires = [];     // timestamps of recent watchdog-forced restarts
 
   // Audio upload to GAS (sequential queue, in recorded order)
   var audioSeqNext = 0;       // seq assigned to the next produced chunk
@@ -203,7 +252,15 @@
     var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
+  function renderLastRec() {
+    if (!statLastRec) return;
+    if (!lastResultAt) { statLastRec.textContent = '―'; return; }
+    var t = new Date(lastResultAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    var elapsed = Math.floor((Date.now() - lastResultAt) / 1000);
+    statLastRec.textContent = elapsed >= 3 ? t + '（' + elapsed + '秒前）' : t;
+  }
   function renderStats() {
+    renderLastRec();
     statRecognized.textContent = (fullText().length + interimText.length) + ' 字';
     statFlushed.textContent = flushedChars + ' 字';
     statLastSave.textContent = lastSaveTime ?
@@ -214,6 +271,11 @@
     $('dropAudioBtn').disabled = !hasAudio;
   }
   function renderTranscript() {
+    if (viewingEntry) {
+      // Viewing a past session: show its text only; the current draft is untouched.
+      transcriptBox.textContent = viewingEntry.text || '';
+      return;
+    }
     if (!segments.length && !interimText) {
       transcriptBox.innerHTML = '<span class="placeholder">録音を開始すると、ここに文字起こしがリアルタイムで表示されます。</span>';
       return;
@@ -292,6 +354,7 @@
 
   // Flush newly finalized segments to GAS every few seconds.
   function flushToGas() {
+    saveDraft();
     if (flushedSegCount >= segments.length) return;
     var newSegs = segments.slice(flushedSegCount);
     var payload = {
@@ -367,24 +430,225 @@
     });
   }
 
+  // ---------- Local persistence: draft autosave + history (localStorage) ----------
+  var DRAFT_KEY = 'lt_draft';
+  var HISTORY_KEY = 'lt_history';
+  var HISTORY_MAX = 50;
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        id: sessionId,
+        title: titleInput.value.trim(),
+        startedAt: startedAt ? new Date(startedAt).toISOString() : null,
+        source: source,
+        segments: segments.slice(),
+        savedAt: new Date().toISOString()
+      }));
+    } catch (e) { /* quota / private mode: draft is best-effort */ }
+  }
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(HISTORY_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveHistory(arr) {
+    var items = arr.slice(0, HISTORY_MAX);
+    // On quota errors, drop the oldest entries until it fits.
+    while (items.length) {
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(items)); return items; }
+      catch (e) { items.pop(); }
+    }
+    try { localStorage.removeItem(HISTORY_KEY); } catch (e) {}
+    return items;
+  }
+  var historyItems = loadHistory();
+
+  function archiveToHistory() {
+    var text = fullText();
+    if (!text) return;
+    var entry = {
+      id: sessionId || ('s' + Date.now()),
+      title: titleInput.value.trim() || '無題セッション',
+      startedAt: startedAt ? new Date(startedAt).toISOString() : new Date().toISOString(),
+      endedAt: new Date().toISOString(),
+      source: source,
+      text: text
+    };
+    var found = -1;
+    for (var i = 0; i < historyItems.length; i++) {
+      if (historyItems[i].id === entry.id) { found = i; break; }
+    }
+    if (found >= 0) historyItems[found] = entry; else historyItems.unshift(entry);
+    historyItems = saveHistory(historyItems);
+    renderHistory();
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  var SOURCE_LABELS = { mic: 'マイク', pcmic: 'PC音声＋マイク', pc: 'PC音声のみ' };
+
+  function copyTextToClipboard(text) {
+    if (!text) { toast('コピーする文字起こしがありません'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { toast('文字起こしをコピーしました'); },
+        function () { toast('コピーに失敗しました'); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('文字起こしをコピーしました'); }
+      catch (e) { toast('コピーに失敗しました'); }
+      ta.remove();
+    }
+  }
+
+  function renderHistory() {
+    var list = $('historyList');
+    if (!list) return;
+    list.innerHTML = '';
+    $('historyNote').textContent = gasUrl()
+      ? '文字起こしはこの端末に保存されます（最大' + HISTORY_MAX + '件）。音声はGoogle Driveに保存されています。'
+      : 'この端末にだけ保存されます（最大' + HISTORY_MAX + '件）。';
+    if (!historyItems.length) {
+      var empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent = 'まだ履歴がありません。セッションを停止すると、ここに保存されます。';
+      list.appendChild(empty);
+      return;
+    }
+    historyItems.forEach(function (entry) {
+      var item = document.createElement('div');
+      item.className = 'history-item';
+
+      var titleEl = document.createElement('div');
+      titleEl.className = 'history-title';
+      titleEl.textContent = entry.title || '無題セッション';
+      item.appendChild(titleEl);
+
+      var meta = document.createElement('div');
+      meta.className = 'history-meta';
+      meta.textContent = fmtDateTime(entry.startedAt) + ' ・ ' + (entry.text ? entry.text.length : 0) + '字' +
+        (SOURCE_LABELS[entry.source] ? ' ・ ' + SOURCE_LABELS[entry.source] : '');
+      item.appendChild(meta);
+
+      var actions = document.createElement('div');
+      actions.className = 'history-actions';
+
+      var viewBtn = document.createElement('button');
+      viewBtn.className = 'hist-btn'; viewBtn.textContent = '表示';
+      viewBtn.addEventListener('click', function () { viewHistoryEntry(entry); });
+      actions.appendChild(viewBtn);
+
+      var copyBtn = document.createElement('button');
+      copyBtn.className = 'hist-btn'; copyBtn.textContent = 'コピー';
+      copyBtn.addEventListener('click', function () { copyTextToClipboard(entry.text); });
+      actions.appendChild(copyBtn);
+
+      var dlBtn = document.createElement('button');
+      dlBtn.className = 'hist-btn'; dlBtn.textContent = 'ダウンロード (.txt)';
+      dlBtn.addEventListener('click', function () {
+        var header = 'セッション名：' + (entry.title || '無題') + '\n日時：' +
+          fmtDateTime(entry.startedAt) + '\n文字数：' + (entry.text ? entry.text.length : 0) + '\n\n';
+        var name = (entry.title || '文字起こし').replace(/[\\/:*?"<>|]/g, '_') + '.txt';
+        download(new Blob([header + (entry.text || '')], { type: 'text/plain;charset=utf-8' }), name);
+      });
+      actions.appendChild(dlBtn);
+
+      var delBtn = document.createElement('button');
+      delBtn.className = 'hist-btn danger'; delBtn.textContent = '削除';
+      delBtn.addEventListener('click', function () {
+        historyItems = saveHistory(historyItems.filter(function (h) { return h.id !== entry.id; }));
+        if (viewingEntry && viewingEntry.id === entry.id) exitView();
+        renderHistory();
+        toast('履歴を削除しました');
+      });
+      actions.appendChild(delBtn);
+
+      item.appendChild(actions);
+      list.appendChild(item);
+    });
+  }
+
+  function viewHistoryEntry(entry) {
+    if (recording) { toast('録音中は履歴を表示できません'); return; }
+    viewingEntry = entry;
+    $('viewingBannerText').textContent = '過去のセッションを表示中：' + (entry.title || '無題セッション') +
+      '（' + fmtDateTime(entry.startedAt) + ' ・ ' + (entry.text ? entry.text.length : 0) + '字）';
+    $('viewingBanner').classList.add('show');
+    renderTranscript();
+    transcriptBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function exitView() {
+    viewingEntry = null;
+    $('viewingBanner').classList.remove('show');
+    renderTranscript();
+  }
+  $('viewingBack').addEventListener('click', exitView);
+  $('restoreDismiss').addEventListener('click', function () {
+    $('restoreNotice').classList.remove('show');
+  });
+  titleInput.addEventListener('input', function () { saveDraft(); });
+
+  function restoreDraft() {
+    var raw = null;
+    try { raw = localStorage.getItem(DRAFT_KEY); } catch (e) {}
+    if (!raw) return;
+    var d = null;
+    try { d = JSON.parse(raw); } catch (e) { return; }
+    if (!d || !d.segments || !d.segments.length) return;
+    var text = d.segments.join('');
+    if (!text) return;
+    sessionId = d.id || null;
+    segments = d.segments.slice();
+    titleInput.value = d.title || '';
+    if (d.source && SOURCE_NOTES[d.source]) {
+      source = d.source;
+      segBtns.forEach(function (b) { b.classList.toggle('selected', b.getAttribute('data-source') === source); });
+      sourceNote.textContent = SOURCE_NOTES[source];
+    }
+    if (d.startedAt) {
+      var t = Date.parse(d.startedAt);
+      if (!isNaN(t)) startedAt = t;
+    }
+    flushedSegCount = segments.length;
+    flushedChars = text.length;
+    interimText = '';
+    renderTranscript(); renderStats();
+    $('restoreNoticeText').textContent = '前回のセッションを復元しました（' + fmtDateTime(d.startedAt) + ' ・ ' + text.length + '字）。このまま「録音開始」を押すと新しいセッションが始まります（復元分は履歴に残ります）。';
+    $('restoreNotice').classList.add('show');
+  }
+
   // ---------- Speech recognition (mic path) ----------
   function startRecognition() {
     if (!SR) return;
+    lastResultAt = Date.now();
     recognition = new SR();
     recognition.lang = 'ja-JP';
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = function (ev) {
+      lastResultAt = Date.now();
       var interim = '';
+      var addedFinal = false;
       for (var i = ev.resultIndex; i < ev.results.length; i++) {
         var res = ev.results[i];
         if (res.isFinal) {
           segments.push(res[0].transcript);
+          addedFinal = true;
         } else {
           interim += res[0].transcript;
         }
       }
       interimText = interim;
+      if (addedFinal) saveDraft();
       renderTranscript(); renderStats();
     };
     recognition.onend = function () {
@@ -410,6 +674,40 @@
       recognition = null;
     }
     interimText = '';
+  }
+
+  // Force-restart the recognition instance (watchdog path). The old instance's
+  // handlers are detached first so its onend cannot double-restart.
+  function restartRecognition() {
+    if (recognition) {
+      var old = recognition;
+      recognition = null;
+      old.onend = null; old.onresult = null; old.onerror = null;
+      try { old.abort(); } catch (e) { try { old.stop(); } catch (e2) {} }
+    }
+    interimText = '';
+    restartCount++;
+    startRecognition();
+    renderStats();
+  }
+
+  // Watchdog: while recording in a mic-recognition mode, if no recognition
+  // result (final or interim) arrives for ~8s, the recognizer has likely
+  // stalled silently — force a restart. Fires repeatedly = unstable notice.
+  var WATCHDOG_STALL_MS = 8000;
+  function watchdogTick() {
+    renderLastRec();
+    if (!recording || !SR) return;
+    if (source !== 'mic' && source !== 'pcmic') return;
+    if (!lastResultAt) return;
+    if (Date.now() - lastResultAt < WATCHDOG_STALL_MS) return;
+    var now = Date.now();
+    watchdogFires.push(now);
+    watchdogFires = watchdogFires.filter(function (t) { return now - t < 60000; });
+    restartRecognition();
+    if (watchdogFires.length >= 3) {
+      setError('音声認識が不安定です（短時間に再開を繰り返しています）。マイクの接続やネットワークの状態を確認してください。');
+    }
   }
 
   // ---------- Audio capture (PC audio / mixing / recording) ----------
@@ -563,12 +861,20 @@
         return;
       }
     }
+    // Preserve whatever is on screen (e.g. a restored draft) in history first.
+    if (viewingEntry) exitView();
+    if (segments.length && fullText()) archiveToHistory();
+    $('restoreNotice').classList.remove('show');
+
     recording = true;
+    sessionId = 's' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
     segments = []; interimText = ''; flushedChars = 0; flushedSegCount = 0;
     restartCount = 0; lastSaveTime = null; audioChunks = [];
     audioSeqNext = 0; audioQueue = []; audioUploadedCount = 0;
+    lastResultAt = 0; watchdogFires = [];
     renderAudioUploadStatus();
     renderTranscript(); renderStats();
+    saveDraft();
 
     var ok = await setupCapture();
     if (!ok) { recording = false; return; }
@@ -585,15 +891,19 @@
       timerEl.textContent = fmtTime((Date.now() - startedAt) / 1000);
     }, 250);
     flushTimer = setInterval(flushToGas, 4000);
+    watchdogTimer = setInterval(watchdogTick, 2000);
   }
 
   function stop() {
     recording = false;
+    if (watchdogTimer) clearInterval(watchdogTimer);
+    watchdogTimer = null;
     stopRecognition();
     teardownCapture();
     if (timerInt) clearInterval(timerInt);
     if (flushTimer) clearInterval(flushTimer);
-    flushToGas(); // final flush
+    flushToGas(); // final flush (also saves the draft)
+    archiveToHistory();
     statusDot.classList.remove('rec');
     statusText.textContent = '待機中';
     startBtn.textContent = '● 録音開始';
@@ -667,6 +977,8 @@
     if (recording) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  renderHistory();
+  restoreDraft();
   renderStats();
 })();
 </script>
