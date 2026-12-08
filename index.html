@@ -189,6 +189,7 @@
     認識結果は数秒ごとに自動で処理されます。保存先URL（GAS Web App）を設定すると、確定した文字起こしと音声チャンクがそのURLへ送信されます。
     PC音声モードの内容はライブ表示されません。音声をダウンロードしてシロへ渡すと、高精度な文字起こしが作られます。
     文字起こしはこの端末に自動保存されるため、ページを再読み込みしても復元でき、停止したセッションは下の履歴（最大50件）からいつでも見返せます。
+    切り忘れ防止のため、15分間無音（音声も認識結果もない状態）が続くと録音は自動で停止します。
     音声はこの画面（メモリ内）にだけ保持され、ページを閉じると消えます（保存先URL設定時はGoogle Driveに送信されます）。
   </p>
 </div>
@@ -232,6 +233,9 @@
   var micStream = null;         // for MediaRecorder backup in mic mode / mixing in pcmic
   var displayStream = null;     // getDisplayMedia stream
   var audioCtx = null, analyser = null, meterRAF = null;
+  var SILENCE_LIMIT_MS = 15 * 60 * 1000; // auto-stop after 15 min of silence
+  var SILENCE_PEAK = 0.015;              // peak amplitude above this counts as sound
+  var lastSoundAt = 0, silenceTimer = null, levelAnalyser = null;
   var mediaRecorder = null, audioChunks = []; // array of Blobs (~30s each)
   var flushTimer = null;
   var watchdogTimer = null;   // recognition stall watchdog interval
@@ -780,6 +784,31 @@
       }
     };
     mediaRecorder.start(30000); // ~30s chunks
+    startLevelMonitor(stream);
+  }
+  function startLevelMonitor(stream) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var srcNode = audioCtx.createMediaStreamSource(stream);
+      levelAnalyser = audioCtx.createAnalyser();
+      levelAnalyser.fftSize = 512;
+      srcNode.connect(levelAnalyser);
+    } catch (e) { levelAnalyser = null; }
+  }
+  function stopLevelMonitor() { levelAnalyser = null; }
+  function silenceTick() {
+    if (!recording) return;
+    if (levelAnalyser) {
+      var data = new Uint8Array(levelAnalyser.frequencyBinCount);
+      levelAnalyser.getByteTimeDomainData(data);
+      for (var i = 0; i < data.length; i++) {
+        if (Math.abs(data[i] - 128) / 128 > SILENCE_PEAK) { lastSoundAt = Date.now(); break; }
+      }
+    }
+    var lastActivity = Math.max(lastSoundAt, lastResultAt || 0);
+    if (lastActivity && Date.now() - lastActivity >= SILENCE_LIMIT_MS) {
+      stop('15分無音のため自動停止しました');
+    }
   }
   function stopRecorder() {
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
@@ -868,6 +897,7 @@
   function teardownCapture() {
     stopRecorder();
     stopMeter();
+    stopLevelMonitor();
     stopTracks(displayStream); displayStream = null;
     stopTracks(micStream); micStream = null;
   }
@@ -914,12 +944,16 @@
     }, 250);
     flushTimer = setInterval(flushToGas, 4000);
     watchdogTimer = setInterval(watchdogTick, 2000);
+    lastSoundAt = Date.now();
+    silenceTimer = setInterval(silenceTick, 5000);
   }
 
-  function stop() {
+  function stop(autoReason) {
     recording = false;
     if (watchdogTimer) clearInterval(watchdogTimer);
     watchdogTimer = null;
+    if (silenceTimer) clearInterval(silenceTimer);
+    silenceTimer = null;
     stopRecognition();
     teardownCapture();
     if (timerInt) clearInterval(timerInt);
@@ -934,9 +968,9 @@
       var s = b.getAttribute('data-source');
       b.disabled = !hasGDM && s !== 'mic';
     });
-    setCaptureState('停止', '');
+    setCaptureState('停止', autoReason ? '（' + autoReason + '）' : '');
     renderTranscript(); renderStats();
-    toast('停止しました');
+    toast(autoReason || '停止しました');
   }
 
   startBtn.addEventListener('click', function () {
