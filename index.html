@@ -65,6 +65,11 @@
   .actions .btn { font-size: 13.5px; padding: 10px 14px; }
   .flush-status { font-size: 12.5px; color: #9aa5b1; margin-top: 8px; }
   .gas-url-note { font-size: 10.5px; color: #98a2ad; margin-top: 6px; line-height: 1.5; word-break: break-all; }
+  .settings-acc { margin-top: 14px; }
+  .settings-acc summary { cursor: pointer; font-size: 12.5px; color: #9aa5b1; font-weight: 700; list-style: none; }
+  .settings-acc summary::-webkit-details-marker { display: none; }
+  .settings-acc summary::before { content: '▸ '; }
+  .settings-acc[open] summary::before { content: '▾ '; }
   .transcript-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; }
   .transcript-head .tlabel { font-size: 12.5px; color: #66707c; font-weight: 700; }
   .transcript-box {
@@ -157,18 +162,21 @@
 
     <div class="error" id="errorText"></div>
 
-    <div class="field-label">保存先（任意）</div>
-    <input class="gas-input" id="gasUrl" type="url" placeholder="保存先URL（GAS Web App）— 空ならこの端末内だけに保持">
-    <div class="flush-status" id="flushStatus">保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。</div>
-    <div class="flush-status" id="audioUploadStatus"></div>
-    <div class="gas-url-note">保存先URLの控え（キャッシュが消えて設定が消えた時は、このURLを上の欄に貼り直してください）：https://script.google.com/a/macros/altersky.co.jp/s/AKfycbyeV58tK1WQlrze3mOghmVyOY84lDwOy1qss6G1kEJtGXB5HFpGOvGpTNWRMsBhOsEx/exec</div>
+    <details class="settings-acc">
+      <summary>保存先・ダウンロード（通常は開かなくてOK）</summary>
+      <div class="field-label">保存先（任意）</div>
+      <input class="gas-input" id="gasUrl" type="url" placeholder="保存先URL（GAS Web App）— 空ならこの端末内だけに保持">
+      <div class="flush-status" id="flushStatus">保存先URLが未設定です。文字起こしはこの画面内だけに保持されます。</div>
+      <div class="flush-status" id="audioUploadStatus"></div>
+      <div class="gas-url-note">保存先URLの控え（キャッシュが消えて設定が消えた時は、このURLを上の欄に貼り直してください）：https://script.google.com/a/macros/altersky.co.jp/s/AKfycbyeV58tK1WQlrze3mOghmVyOY84lDwOy1qss6G1kEJtGXB5HFpGOvGpTNWRMsBhOsEx/exec</div>
 
-    <div class="actions">
-      <button class="btn btn-sub" id="copyBtn">文字起こしをコピー</button>
-      <button class="btn btn-sub" id="dlTextBtn">文字起こしをダウンロード (.txt)</button>
-      <button class="btn btn-sub" id="dlAudioBtn" disabled>音声をダウンロード (.webm)</button>
-      <button class="btn btn-sub" id="dropAudioBtn" disabled>音声だけ削除</button>
-    </div>
+      <div class="actions">
+        <button class="btn btn-sub" id="copyBtn">文字起こしをコピー</button>
+        <button class="btn btn-sub" id="dlTextBtn">文字起こしをダウンロード (.txt)</button>
+        <button class="btn btn-sub" id="dlAudioBtn" disabled>音声をダウンロード (.webm)</button>
+        <button class="btn btn-sub" id="dropAudioBtn" disabled>音声だけ削除</button>
+      </div>
+    </details>
   </div>
 
   <div class="restore-notice" id="restoreNotice"><span id="restoreNoticeText"></span><button class="mini-btn" id="restoreDismiss">閉じる</button></div>
