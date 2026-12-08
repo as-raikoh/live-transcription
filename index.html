@@ -44,7 +44,7 @@
   .gas-input { margin-top: 0; font-size: 13.5px; }
   .title-input::placeholder, .gas-input::placeholder { color: #5f6b7a; }
   .start-row { display: flex; gap: 10px; margin-top: 14px; align-items: stretch; }
-  .title-input.inrow { margin-top: 0; flex: 1; }
+  .title-input.inrow, .gas-input.inrow { margin-top: 0; flex: 1; min-width: 0; }
   .btn {
     border: none; border-radius: 9px; padding: 12px 20px; font-size: 15px; font-weight: 700;
     cursor: pointer; font-family: inherit; white-space: nowrap;
@@ -52,6 +52,8 @@
   .btn-start { background: #f4433c; color: #fff; }
   .btn-start:hover { background: #d93630; }
   .btn-start.stop { background: #39424e; }
+  .btn-reset { background: #1a212b; color: #9aa5b1; border: 1px solid #39424e; font-size: 12.5px; padding: 0 14px; white-space: nowrap; }
+  .btn-reset:hover { background: #232c38; color: #c9d2dc; }
   .btn-sub { background: #232a34; color: #dbe3ec; border: 1px solid #2f3844; }
   .btn-sub:hover { background: #2b333f; }
   .btn-sub:disabled { opacity: .4; cursor: not-allowed; }
@@ -158,7 +160,10 @@
       <input class="title-input inrow" id="titleInput" type="text" placeholder="セッション名（例：週次定例 12/1）">
       <button class="btn btn-start" id="startBtn">● 録音開始</button>
     </div>
-    <input class="gas-input" id="participantsInput" type="text" placeholder="参加者（議事録用・例：平井、鳴重、根本）" style="margin-top:8px;">
+    <div class="start-row" style="margin-top:8px;">
+      <input class="gas-input inrow" id="participantsInput" type="text" placeholder="参加者（議事録用・例：平井、鳴重、根本）">
+      <button class="btn btn-reset" id="resetBtn" title="セッション名と参加者を空白に戻す">リセット</button>
+    </div>
 
     <div class="error" id="errorText"></div>
 
@@ -628,6 +633,13 @@
   });
   titleInput.addEventListener('input', function () { saveDraft(); });
   participantsInput.addEventListener('input', function () { saveDraft(); });
+  $('resetBtn').addEventListener('click', function () {
+    titleInput.value = '';
+    participantsInput.value = '';
+    saveDraft();
+    titleInput.focus();
+    toast('セッション名と参加者を空白に戻しました');
+  });
 
   function restoreDraft() {
     var raw = null;
